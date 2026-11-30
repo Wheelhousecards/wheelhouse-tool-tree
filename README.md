@@ -4,12 +4,11 @@
 
 ## Card Purchases (`/purchases`)
 
-Tracks card buys: date bought, date put on floor, total paid, location, expected resale value, sold so far, photos, and cards sent to grading (fee, raw value, grade, new value). Profit is shown in dollars and as a %:
+Tracks card buys: SKU (WP-0001, WP-0002, … assigned automatically, editable), date bought, date put on floor, total paid, location, expected resale value, photos, and cards sent to grading (fee, raw value, grade, new value). The list is grouped by month (or week, quarter, year). Click a purchase to open its grading right in the table; grading edits save automatically. Profit is shown in dollars and as a %:
 
 - **Cost** = total paid + grading fees
 - **Expected value** = expected resale value + (new value − raw value) for every graded card that's back
-- **Projected profit %** = (expected value − cost) ÷ cost
-- **Profit so far %** = (sold so far − cost) ÷ cost
+- **Profit %** = (expected value − cost) ÷ cost
 
 Live at https://wheelhousecards.github.io/wheelhouse-tool-tree/purchases/
 

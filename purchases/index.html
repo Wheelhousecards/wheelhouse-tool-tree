@@ -81,6 +81,18 @@ tfoot td{font-weight:600;background:#fafbfc;border-bottom:0}
 .thumb{width:40px;height:40px;border-radius:6px;object-fit:cover;display:block;background:#eceef2}
 .thumb.none{display:grid;place-items:center;color:var(--muted);font-size:11px}
 .sub{color:var(--muted);font-size:12px}
+.grp td{background:var(--gold-soft);font-weight:600;border-bottom:1px solid #efd3a6;padding:8px 10px}
+.grp .gname{font-family:var(--display);font-size:16px;letter-spacing:.06em;text-transform:uppercase;margin-right:12px}
+.grp .gstat{font-weight:500;color:var(--muted);margin-right:14px}
+tr.open td{background:var(--blue-soft)}
+tr.expand>td{background:#fbfcfe;padding:14px 16px 18px;border-bottom:2px solid var(--blue);white-space:normal}
+.xp{display:grid;gap:12px}
+.xp-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.xp-head h3{font-family:var(--display);font-size:18px;text-transform:uppercase;letter-spacing:.06em;margin:0}
+.xp-sum{display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--muted)}
+.xp-sum b{color:var(--fg);font-size:15px}
+.xp .gwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.sku{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;font-weight:600;color:var(--blue-dk)}
 .empty{padding:28px;text-align:center;color:var(--muted);white-space:normal}
 
 /* editor */
@@ -169,6 +181,13 @@ label.f textarea{min-height:64px;resize:vertical}
         <button type="button" data-tab="grading" aria-pressed="false">Grading</button>
       </div>
       <div class="bar">
+        <select id="fGroup" aria-label="Group by">
+          <option value="month">By month</option>
+          <option value="week">By week</option>
+          <option value="quarter">By quarter</option>
+          <option value="year">By year</option>
+          <option value="none">No grouping</option>
+        </select>
         <select id="fPeriod" aria-label="Date bought">
           <option value="all">All time</option>
           <option value="month">This month</option>
@@ -206,14 +225,14 @@ label.f textarea{min-height:64px;resize:vertical}
       <div class="sec">
         <h3>Purchase</h3>
         <div class="grid">
-          <label class="f wide">What was bought<input name="title" placeholder="e.g. 2,000-card vintage baseball collection" required></label>
+          <label class="f">SKU<input name="sku" placeholder="Auto"></label>
+          <label class="f">What was bought<input name="title" placeholder="e.g. 2,000-card vintage baseball collection" required></label>
           <label class="f">Date bought<input name="dateBought" type="date" required></label>
           <label class="f">Date put on floor<input name="dateFloor" type="date"></label>
           <label class="f">Location bought<input name="location" list="locList" placeholder="Wayne, card show…"></label>
           <label class="f">Bought from<input name="seller" placeholder="Seller name (optional)"></label>
           <label class="f">Total paid<input name="total" inputmode="decimal" placeholder="$0"></label>
           <label class="f">Expected resale value<input name="expected" inputmode="decimal" placeholder="$0" title="What you expect the whole buy to sell for, with cards at their raw value"></label>
-          <label class="f">Sold so far<input name="sold" inputmode="decimal" placeholder="$0" title="Money brought in from this buy so far"></label>
           <label class="chk"><input type="checkbox" name="soldOut"> Sold through</label>
           <label class="f full">Notes<textarea name="notes" placeholder="Anything worth remembering about this buy"></textarea></label>
         </div>
@@ -236,16 +255,6 @@ label.f textarea{min-height:64px;resize:vertical}
         </div>
       </div>
 
-      <div class="sec">
-        <h3>Grading <small>Cards from this buy sent to PSA, SGC, etc. Gain = new value − raw value − fee.</small></h3>
-        <div class="sheet" style="border-top-width:1px">
-          <table class="gtable">
-            <thead><tr><th>Card</th><th>Company</th><th>Sent</th><th class="n">Fee</th><th class="n">Raw value</th><th>Grade</th><th>Back</th><th class="n">New value</th><th class="n">Gain</th><th></th></tr></thead>
-            <tbody id="gBody"></tbody>
-          </table>
-        </div>
-        <div style="margin-top:8px"><button type="button" id="gAdd">+ Add card</button></div>
-      </div>
     </form>
     <div class="mfoot">
       <button type="button" class="danger" id="edDel">Delete purchase</button>
@@ -301,20 +310,25 @@ function toast(t) { const el = document.createElement("div"); el.className = "to
 /* ---------- the math (one place, so the table, tiles and editor always agree) ---------- */
 function calc(p) {
   const g = Array.isArray(p.grading) ? p.grading : [];
-  const total = n0(p.total), expected = n0(p.expected), sold = n0(p.sold);
+  const total = n0(p.total), expected = n0(p.expected);
   const fees = g.reduce((s, c) => s + n0(c.fee), 0);
   // A graded card only changes the value once its new value is entered.
   const lift = g.reduce((s, c) => num(c.value) == null ? s : s + (n0(c.value) - n0(c.raw)), 0);
   const basis = total + fees;                 // everything we put in
   const value = expected + lift;              // what we now expect the buy to bring in
   const proj = value - basis;                 // projected profit
-  const real = sold - basis;                  // profit so far (negative until it pays back)
   const out = g.filter(c => gStatus(c) === "out").length;
   const status = p.soldOut ? "done" : p.dateFloor ? "floor" : "wait";
-  return { total, expected, sold, fees, lift, basis, value, proj, projPct: basis ? proj / basis : null, real, realPct: basis ? real / basis : null, out, graded: g.length, status };
+  return { total, expected, fees, lift, basis, value, proj, projPct: basis ? proj / basis : null, out, graded: g.length, status };
 }
 function gStatus(c) { if (c.grade || c.back || num(c.value) != null) return "back"; if (c.sent) return "out"; return "notsent"; }
 const STATUS = { wait: ["Not on floor", "wait"], floor: ["On floor", "floor"], done: ["Sold through", "done"] };
+
+/* SKUs: WP-0001, WP-0002, … (next number after the highest one in use) */
+function nextSku() {
+  const max = rows.reduce((m, r) => { const k = /^WP-(\d+)$/i.exec(r.sku || ""); return k ? Math.max(m, +k[1]) : m; }, 0);
+  return "WP-" + String(max + 1).padStart(4, "0");
+}
 
 /* ---------- state ---------- */
 let db = null, auth = null, user = null, rows = [], loaded = false, tab = "purchases";
@@ -340,7 +354,7 @@ function filtered() {
     if (loc && (p.location || "") !== loc) return false;
     if (st && calc(p).status !== st) return false;
     if (q) {
-      const hay = [p.title, p.location, p.seller, p.notes, ...(p.grading || []).map(c => [c.card, c.company, c.grade].join(" "))].join(" ").toLowerCase();
+      const hay = [p.sku, p.title, p.location, p.seller, p.notes, ...(p.grading || []).map(c => [c.card, c.company, c.grade].join(" "))].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -360,16 +374,15 @@ function render() {
 }
 
 function renderTiles(list) {
-  const t = list.reduce((a, p) => { const c = calc(p); a.total += c.total; a.fees += c.fees; a.basis += c.basis; a.value += c.value; a.sold += c.sold; a.out += c.out; a.wait += c.status === "wait" ? 1 : 0; return a; }, { total: 0, fees: 0, basis: 0, value: 0, sold: 0, out: 0, wait: 0 });
-  const proj = t.value - t.basis, real = t.sold - t.basis;
+  const t = list.reduce((a, p) => { const c = calc(p); a.fees += c.fees; a.basis += c.basis; a.value += c.value; a.out += c.out; a.wait += c.status === "wait" ? 1 : 0; return a; }, { fees: 0, basis: 0, value: 0, out: 0, wait: 0 });
+  const proj = t.value - t.basis;
   const tile = (k, v, s, cls = "", vcls = "") => `<div class="tile ${cls}"><div class="k">${k}</div><div class="v ${vcls}">${v}</div><div class="s">${s}</div></div>`;
   $("#tiles").innerHTML =
     tile("Spent", money(t.basis), `${list.length} purchase${list.length === 1 ? "" : "s"}${t.fees ? ` · incl. ${money(t.fees)} grading fees` : ""}`) +
     tile("Expected value", money(t.value), "Resale value, updated with grades") +
-    tile("Projected profit", pctTxt(t.basis ? proj / t.basis : null), `${signed(proj)} if everything sells as expected`, "gold", tone(proj)) +
-    tile("Sold so far", money(t.sold), t.value ? `${Math.round(t.sold / t.value * 100)}% of expected value` : "&nbsp;") +
-    tile("Profit so far", pctTxt(t.basis ? real / t.basis : null), `${signed(real)} on sales to date`, "gold", tone(real)) +
-    tile("At grading", String(t.out), `${t.out === 1 ? "card" : "cards"} out now · ${t.wait} buy${t.wait === 1 ? "" : "s"} not on floor`);
+    tile("Profit", pctTxt(t.basis ? proj / t.basis : null), `${signed(proj)} expected profit`, "gold", tone(proj)) +
+    tile("At grading", String(t.out), `${t.out === 1 ? "card" : "cards"} out now`) +
+    tile("Not on floor", String(t.wait), `buy${t.wait === 1 ? "" : "s"} still being processed`);
 }
 
 function th(label, k, s, cls = "") {
@@ -384,39 +397,101 @@ function sortBy(list, s, get) {
   });
 }
 
-function renderPurchases(list) {
-  if (!rows.length) { $("#sheet").innerHTML = `<div class="empty">No purchases yet. Click <b>+ New purchase</b> to log your first buy.</div>`; return; }
-  if (!list.length) { $("#sheet").innerHTML = `<div class="empty">No purchases match these filters.</div>`; return; }
-  const get = (p, k) => { const c = calc(p); return ({ dateBought: p.dateBought, title: (p.title || "").toLowerCase(), location: (p.location || "").toLowerCase(), total: c.total, value: c.value, sold: c.sold, proj: c.proj, projPct: c.projPct, realPct: c.realPct, dateFloor: p.dateFloor, graded: c.graded })[k]; };
-  const sorted = sortBy(list, sort, get);
-  const tot = { total: 0, value: 0, sold: 0, basis: 0 };
-  const body = sorted.map(p => {
-    const c = calc(p); tot.total += c.total; tot.value += c.value; tot.sold += c.sold; tot.basis += c.basis;
-    const [stTxt, stCls] = STATUS[c.status];
-    const d2f = days(p.dateBought, p.dateFloor);
-    const cover = safeImg(p.cover);
-    return `<tr class="click" data-id="${esc(p.id)}">
+/* time grouping */
+function weekStart(d) { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return t.toISOString().slice(0, 10); }
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function groupOf(d, g) {
+  if (!d) return { key: "0000", label: "No date" };
+  const y = d.slice(0, 4), m = +d.slice(5, 7);
+  if (g === "year") return { key: y, label: y };
+  if (g === "quarter") { const q = Math.ceil(m / 3); return { key: `${y}-${q}`, label: `Q${q} ${y}` }; }
+  if (g === "week") { const w = weekStart(d); return { key: w, label: `Week of ${md(w)}` }; }
+  return { key: d.slice(0, 7), label: `${MONTHS[m - 1]} ${y}` };
+}
+
+let openId = null;
+const PCOLS = 11;
+function purchaseRow(p) {
+  const c = calc(p), [stTxt, stCls] = STATUS[c.status], d2f = days(p.dateBought, p.dateFloor), cover = safeImg(p.cover), open = openId === p.id;
+  return `<tr class="click${open ? " open" : ""}" data-id="${esc(p.id)}" aria-expanded="${open}">
       <td>${cover ? `<img class="thumb" src="${cover}" alt="">` : `<div class="thumb none">${p.photoCount ? p.photoCount : "—"}</div>`}</td>
+      <td><span class="sku">${esc(p.sku || "")}</span></td>
       <td>${md(p.dateBought)}</td>
       <td class="wrap"><b>${esc(p.title || "Untitled")}</b>${p.seller ? `<div class="sub">from ${esc(p.seller)}</div>` : ""}</td>
       <td>${esc(p.location || "")}</td>
       <td class="n">${money(c.total)}${c.fees ? `<div class="sub">+${money(c.fees)} fees</div>` : ""}</td>
       <td class="n">${money(c.value)}${c.lift ? `<div class="sub ${tone(c.lift)}">${signed(c.lift)} grading</div>` : ""}</td>
-      <td class="n">${money(c.sold)}</td>
-      <td class="n"><span class="${tone(c.proj)}">${signed(c.proj)}</span><div><span class="pill ${tone(c.proj)}">${pctTxt(c.projPct)}</span></div></td>
-      <td class="n"><span class="pill ${tone(c.real)}">${pctTxt(c.realPct)}</span></td>
+      <td class="n"><span class="${tone(c.proj)}">${signed(c.proj)}</span></td>
+      <td class="n"><span class="pill ${tone(c.proj)}">${pctTxt(c.projPct)}</span></td>
       <td><span class="pill ${stCls}">${stTxt}</span><div class="sub">${p.dateFloor ? `${md(p.dateFloor)}${d2f != null ? ` · ${d2f}d after buy` : ""}` : (p.dateBought ? `${days(p.dateBought, today())}d since buy` : "")}</div></td>
-      <td class="n">${c.graded ? `${c.graded}${c.out ? `<div class="sub">${c.out} out</div>` : ""}` : `<span class="sub">–</span>`}</td>
+      <td class="n">${c.graded ? `${c.graded}${c.out ? `<div class="sub">${c.out} out</div>` : ""}` : `<span class="sub">–</span>`} <span class="sub">${open ? "▲" : "▼"}</span></td>
+    </tr>${open ? expandRow(p) : ""}`;
+}
+function expandRow(p) {
+  const c = calc(p), g = Array.isArray(p.grading) ? p.grading : [];
+  const rowsHtml = g.length ? g.map(card => {
+    const gain = num(card.value) == null ? null : n0(card.value) - n0(card.raw) - n0(card.fee);
+    const id = k => `g-${esc(p.id)}-${esc(card.id)}-${k}`;
+    return `<tr data-cid="${esc(card.id)}">
+      <td class="c-card"><input id="${id("card")}" data-g="card" value="${esc(card.card)}" placeholder="1986 Fleer Jordan #57" aria-label="Card"></td>
+      <td class="c-co"><select id="${id("company")}" data-g="company" aria-label="Company"><option value=""></option>${COMPANIES.map(o => `<option${o === card.company ? " selected" : ""}>${o}</option>`).join("")}</select></td>
+      <td class="c-d"><input id="${id("sent")}" type="date" data-g="sent" value="${esc(card.sent)}" aria-label="Date sent"></td>
+      <td class="c-m"><input id="${id("fee")}" data-g="fee" inputmode="decimal" value="${num(card.fee) ?? ""}" placeholder="$0" aria-label="Grading fee"></td>
+      <td class="c-m"><input id="${id("raw")}" data-g="raw" inputmode="decimal" value="${num(card.raw) ?? ""}" placeholder="$0" aria-label="Raw value"></td>
+      <td class="c-g"><input id="${id("grade")}" data-g="grade" value="${esc(card.grade)}" placeholder="PSA 9" aria-label="Grade"></td>
+      <td class="c-d"><input id="${id("back")}" type="date" data-g="back" value="${esc(card.back)}" aria-label="Date back"></td>
+      <td class="c-m"><input id="${id("value")}" data-g="value" inputmode="decimal" value="${num(card.value) ?? ""}" placeholder="$0" aria-label="New value"></td>
+      <td class="gain ${gain == null ? "" : tone(gain)}">${gain == null ? "" : signed(gain)}</td>
+      <td class="x"><button type="button" data-gdel="${esc(card.id)}" aria-label="Remove card">✕</button></td>
     </tr>`;
-  }).join("");
-  const proj = tot.value - tot.basis, real = tot.sold - tot.basis;
+  }).join("") : `<tr><td colspan="10" class="sub" style="padding:12px 8px">No cards sent to grading from this buy yet. Click <b>+ Add card</b>.</td></tr>`;
+  return `<tr class="expand" data-for="${esc(p.id)}"><td colspan="${PCOLS}"><div class="xp">
+    <div class="xp-head">
+      <h3>Grading${p.sku ? ` · <span class="sku">${esc(p.sku)}</span>` : ""}</h3>
+      <div class="xp-sum">
+        <span>Fees <b>${money(c.fees)}</b></span>
+        <span>Value added by grades <b class="${tone(c.lift)}">${signed(c.lift)}</b></span>
+        <span>Cost <b>${money(c.basis)}</b></span>
+        <span>Expected value <b>${money(c.value)}</b></span>
+        <span>Profit <b class="${tone(c.proj)}">${signed(c.proj)} (${pctTxt(c.projPct)})</b></span>
+      </div>
+    </div>
+    <div class="gwrap"><table class="gtable">
+      <thead><tr><th>Card</th><th>Company</th><th>Sent</th><th class="n">Fee</th><th class="n">Raw value</th><th>Grade</th><th>Back</th><th class="n">New value</th><th class="n">Gain</th><th></th></tr></thead>
+      <tbody data-gfor="${esc(p.id)}">${rowsHtml}</tbody>
+    </table></div>
+    <div class="bar"><button type="button" data-gadd="${esc(p.id)}">+ Add card</button><button type="button" data-edit="${esc(p.id)}">Edit purchase &amp; photos</button><span class="sub">Grading changes save automatically.</span></div>
+  </div></td></tr>`;
+}
+
+function renderPurchases(list) {
+  if (!rows.length) { $("#sheet").innerHTML = `<div class="empty">No purchases yet. Click <b>+ New purchase</b> to log your first buy.</div>`; return; }
+  if (!list.length) { $("#sheet").innerHTML = `<div class="empty">No purchases match these filters.</div>`; return; }
+  const get = (p, k) => { const c = calc(p); return ({ sku: p.sku || "", dateBought: p.dateBought, title: (p.title || "").toLowerCase(), location: (p.location || "").toLowerCase(), total: c.total, value: c.value, proj: c.proj, projPct: c.projPct, dateFloor: p.dateFloor, graded: c.graded })[k]; };
+  const sorted = sortBy(list, sort, get);
+  const grp = $("#fGroup").value;
+  const sum = arr => arr.reduce((a, p) => { const c = calc(p); a.total += c.total; a.value += c.value; a.basis += c.basis; return a; }, { total: 0, value: 0, basis: 0 });
+  let body = "";
+  if (grp === "none") body = sorted.map(purchaseRow).join("");
+  else {
+    const groups = new Map();
+    sorted.forEach(p => { const g = groupOf(p.dateBought, grp); if (!groups.has(g.key)) groups.set(g.key, { label: g.label, items: [] }); groups.get(g.key).items.push(p); });
+    [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1) * (sort.k === "dateBought" ? -sort.dir : 1)).forEach(([, g]) => {
+      const t = sum(g.items), pr = t.value - t.basis;
+      body += `<tr class="grp"><td colspan="${PCOLS}"><span class="gname">${esc(g.label)}</span><span class="gstat">${g.items.length} buy${g.items.length === 1 ? "" : "s"}</span><span class="gstat">Spent ${money(t.basis)}</span><span class="gstat">Expected ${money(t.value)}</span><span class="${tone(pr)}">${signed(pr)}</span> <span class="pill ${tone(pr)}">${pctTxt(t.basis ? pr / t.basis : null)}</span></td></tr>`
+        + g.items.map(purchaseRow).join("");
+    });
+  }
+  const tot = sum(list), proj = tot.value - tot.basis;
+  // keep the cursor where it was while live updates redraw the table
+  const act = document.activeElement, aid = act && act.id && act.id.startsWith("g-") ? act.id : null, aval = aid && act.value, ss = aid && act.selectionStart;
   $("#sheet").innerHTML = `<table>
-    <thead><tr><th></th>${th("Bought", "dateBought", sort)}${th("Purchase", "title", sort)}${th("Location", "location", sort)}${th("Paid", "total", sort, "n")}${th("Expected", "value", sort, "n")}${th("Sold", "sold", sort, "n")}${th("Proj. profit", "projPct", sort, "n")}${th("So far", "realPct", sort, "n")}${th("Floor", "dateFloor", sort)}${th("Graded", "graded", sort, "n")}</tr></thead>
+    <thead><tr><th></th>${th("SKU", "sku", sort)}${th("Bought", "dateBought", sort)}${th("Purchase", "title", sort)}${th("Location", "location", sort)}${th("Paid", "total", sort, "n")}${th("Expected", "value", sort, "n")}${th("Profit", "proj", sort, "n")}${th("%", "projPct", sort, "n")}${th("Floor", "dateFloor", sort)}${th("Graded", "graded", sort, "n")}</tr></thead>
     <tbody>${body}</tbody>
-    <tfoot><tr><td></td><td colspan="3">Totals (${list.length})</td><td class="n">${money(tot.total)}</td><td class="n">${money(tot.value)}</td><td class="n">${money(tot.sold)}</td>
-      <td class="n"><span class="${tone(proj)}">${signed(proj)}</span> <span class="pill ${tone(proj)}">${pctTxt(tot.basis ? proj / tot.basis : null)}</span></td>
-      <td class="n"><span class="pill ${tone(real)}">${pctTxt(tot.basis ? real / tot.basis : null)}</span></td><td colspan="2"></td></tr></tfoot>
+    <tfoot><tr><td></td><td colspan="4">Totals (${list.length})</td><td class="n">${money(tot.total)}</td><td class="n">${money(tot.value)}</td>
+      <td class="n"><span class="${tone(proj)}">${signed(proj)}</span></td><td class="n"><span class="pill ${tone(proj)}">${pctTxt(tot.basis ? proj / tot.basis : null)}</span></td><td colspan="2"></td></tr></tfoot>
   </table>`;
+  if (aid) { const el = document.getElementById(aid); if (el) { el.value = aval; el.focus(); try { el.setSelectionRange(ss, ss); } catch (e) {} } }
 }
 
 function renderGrading(list) {
@@ -466,12 +541,63 @@ function refreshLocations() {
 $("#sheet").addEventListener("click", e => {
   const h = e.target.closest("th[data-sort]");
   if (h) { const s = tab === "purchases" ? sort : gsort, k = h.dataset.sort; if (s.k === k) s.dir *= -1; else { s.k = k; s.dir = ["title", "location", "card", "ptitle", "company", "grade"].includes(k) ? 1 : -1; } render(); return; }
-  const tr = e.target.closest("tr[data-id]"); if (tr) openEditor(tr.dataset.id);
+  if (e.target.closest("tr.expand")) return;
+  const tr = e.target.closest("tr[data-id]"); if (!tr) return;
+  if (tab === "grading") { openId = tr.dataset.id; tab = "purchases"; document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-pressed", x.dataset.tab === "purchases")); render(); scrollToOpen(); return; }
+  openId = openId === tr.dataset.id ? null : tr.dataset.id; render();
+});
+function scrollToOpen() { const el = document.querySelector(`tr[data-id="${CSS.escape(openId || "")}"]`); if (el) el.scrollIntoView({ block: "center" }); }
+
+/* inline grading: edits save to the purchase automatically */
+const gQueue = {};
+function saveGrading(pid, grading) {
+  const p = rows.find(r => r.id === pid); if (!p) return;
+  p.grading = grading;                       // show it right away
+  const q = gQueue[pid] || (gQueue[pid] = { run: false, next: null }); q.next = grading;
+  if (q.run) return;
+  (async () => { q.run = true;
+    while (q.next) { const g = q.next; q.next = null;
+      try { await db.collection(PURCHASES).doc(pid).update({ grading: g, updatedAt: Date.now(), updatedBy: user?.email || "" }); }
+      catch (e) { toast(e && e.code === "permission-denied" ? "You don't have access to save here. Ask JT." : "Couldn't save grading. Check your connection."); } }
+    q.run = false; })();
+}
+const cleanCard = c => ({ id: c.id, card: (c.card || "").trim(), company: c.company || "", sent: c.sent || "", fee: num(c.fee), raw: num(c.raw), grade: (c.grade || "").trim(), back: c.back || "", value: num(c.value) });
+$("#sheet").addEventListener("input", e => {
+  const k = e.target.dataset.g; if (!k) return;
+  const tr = e.target.closest("tr[data-cid]"), pid = e.target.closest("tbody[data-gfor]").dataset.gfor, p = rows.find(r => r.id === pid); if (!p) return;
+  const card = (p.grading || []).find(c => c.id === tr.dataset.cid); if (!card) return;
+  const v = { ...card, [k]: e.target.value }, gain = num(v.value) == null ? null : n0(v.value) - n0(v.raw) - n0(v.fee);
+  const cell = tr.querySelector(".gain"); cell.className = "gain " + (gain == null ? "" : tone(gain)); cell.textContent = gain == null ? "" : signed(gain);
+});
+$("#sheet").addEventListener("change", e => {
+  const k = e.target.dataset.g; if (!k) return;
+  const cid = e.target.closest("tr[data-cid]").dataset.cid, pid = e.target.closest("tbody[data-gfor]").dataset.gfor, val = e.target.value;
+  setTimeout(() => {  // let the cursor move to the next box first
+    const p = rows.find(r => r.id === pid); if (!p) return;
+    saveGrading(pid, (p.grading || []).map(c => c.id === cid ? cleanCard({ ...c, [k]: val }) : c));
+  }, 0);
+});
+$("#sheet").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.g) { e.preventDefault(); e.target.blur(); } });
+$("#sheet").addEventListener("click", e => {
+  const add = e.target.closest("[data-gadd]"), del = e.target.closest("[data-gdel]"), edit = e.target.closest("[data-edit]");
+  if (edit) { openEditor(edit.dataset.edit); return; }
+  if (add) {
+    const pid = add.dataset.gadd, p = rows.find(r => r.id === pid); if (!p) return;
+    const g = p.grading || [], last = g[g.length - 1], card = cleanCard({ id: uid(), company: last?.company || "PSA", sent: last?.sent || today() });
+    saveGrading(pid, [...g, card]); render();
+    const el = document.getElementById(`g-${pid}-${card.id}-card`); if (el) el.focus();
+    return;
+  }
+  if (del) {
+    if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Remove?"; del.style.color = "var(--bad)"; setTimeout(() => { if (del.isConnected) { del.dataset.armed = ""; del.textContent = "✕"; del.style.color = ""; } }, 3000); return; }
+    const pid = del.closest("tbody[data-gfor]").dataset.gfor, p = rows.find(r => r.id === pid); if (!p) return;
+    saveGrading(pid, (p.grading || []).filter(c => c.id !== del.dataset.gdel)); render();
+  }
 });
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => {
   tab = b.dataset.tab; document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-pressed", x === b)); render();
 }));
-["#q", "#fPeriod", "#fLoc", "#fStatus", "#fGrade"].forEach(s => $(s).addEventListener("input", render));
+["#q", "#fGroup", "#fPeriod", "#fLoc", "#fStatus", "#fGrade"].forEach(s => $(s).addEventListener("input", render));
 
 /* ---------- CSV ---------- */
 $("#csvBtn").addEventListener("click", () => {
@@ -479,11 +605,11 @@ $("#csvBtn").addEventListener("click", () => {
   const cell = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   let lines;
   if (tab === "purchases") {
-    lines = [["Date bought", "Purchase", "Location", "Bought from", "Total paid", "Grading fees", "Expected resale", "Grading lift", "Expected value", "Sold so far", "Projected profit", "Projected profit %", "Profit so far", "Profit so far %", "Date on floor", "Status", "Cards graded", "Photos", "Notes"]];
-    list.forEach(p => { const c = calc(p); lines.push([p.dateBought, p.title, p.location, p.seller, c.total, c.fees, c.expected, c.lift, c.value, c.sold, c.proj.toFixed(2), c.projPct == null ? "" : (c.projPct * 100).toFixed(1), c.real.toFixed(2), c.realPct == null ? "" : (c.realPct * 100).toFixed(1), p.dateFloor, STATUS[c.status][0], c.graded, p.photoCount || 0, p.notes]); });
+    lines = [["SKU", "Date bought", "Purchase", "Location", "Bought from", "Total paid", "Grading fees", "Expected resale", "Grading lift", "Expected value", "Profit", "Profit %", "Date on floor", "Status", "Cards graded", "Photos", "Notes"]];
+    list.forEach(p => { const c = calc(p); lines.push([p.sku, p.dateBought, p.title, p.location, p.seller, c.total, c.fees, c.expected, c.lift, c.value, c.proj.toFixed(2), c.projPct == null ? "" : (c.projPct * 100).toFixed(1), p.dateFloor, STATUS[c.status][0], c.graded, p.photoCount || 0, p.notes]); });
   } else {
-    lines = [["Card", "From purchase", "Company", "Sent", "Back", "Fee", "Raw value", "Grade", "New value", "Gain"]];
-    list.forEach(p => (p.grading || []).forEach(c => { const g = num(c.value) == null ? "" : (n0(c.value) - n0(c.raw) - n0(c.fee)).toFixed(2); lines.push([c.card, p.title, c.company, c.sent, c.back, num(c.fee) ?? "", num(c.raw) ?? "", c.grade, num(c.value) ?? "", g]); }));
+    lines = [["Card", "SKU", "From purchase", "Company", "Sent", "Back", "Fee", "Raw value", "Grade", "New value", "Gain"]];
+    list.forEach(p => (p.grading || []).forEach(c => { const g = num(c.value) == null ? "" : (n0(c.value) - n0(c.raw) - n0(c.fee)).toFixed(2); lines.push([c.card, p.sku, p.title, c.company, c.sent, c.back, num(c.fee) ?? "", num(c.raw) ?? "", c.grade, num(c.value) ?? "", g]); }));
   }
   const blob = new Blob([lines.map(r => r.map(cell).join(",")).join("\n")], { type: "text/csv" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `wheelhouse-${tab}-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -499,14 +625,14 @@ function openEditor(id) {
   const p = id ? rows.find(r => r.id === id) : null;
   if (id && !p) return;
   const ref = id ? null : db.collection(PURCHASES).doc();
-  ed = { id: id || ref.id, isNew: !id, grading: JSON.parse(JSON.stringify(p?.grading || [])).map(c => ({ id: c.id || uid(), ...c })), photos: [], added: [], dirty: false, uploading: 0, photosLoaded: !id };
-  const d = p || { dateBought: today() };
-  ["title", "dateBought", "dateFloor", "location", "seller", "notes"].forEach(k => F(k).value = d[k] || "");
-  ["total", "expected", "sold"].forEach(k => F(k).value = num(d[k]) == null ? "" : d[k]);
+  ed = { id: id || ref.id, isNew: !id, grading: p?.grading || [], photos: [], added: [], dirty: false, uploading: 0, photosLoaded: !id };
+  const d = p || { dateBought: today(), sku: nextSku() };
+  ["sku", "title", "dateBought", "dateFloor", "location", "seller", "notes"].forEach(k => F(k).value = d[k] || "");
+  ["total", "expected"].forEach(k => F(k).value = num(d[k]) == null ? "" : d[k]);
   F("soldOut").checked = !!d.soldOut;
-  $("#edTitle").textContent = id ? (p.title || "Purchase") : "New purchase";
+  $("#edTitle").textContent = id ? `${p.sku ? p.sku + " · " : ""}${p.title || "Purchase"}` : "New purchase";
   $("#edDel").hidden = !id; disarm();
-  drawGrading(); drawCalc(); drawPhotos();
+  drawCalc(); drawPhotos();
   $("#editor").hidden = false; document.body.style.overflow = "hidden";
   if (!id) setTimeout(() => F("title").focus(), 30);
   if (id) loadPhotos(id);
@@ -523,9 +649,8 @@ async function loadPhotos(id) {
 
 function readForm() {
   const v = k => F(k).value.trim();
-  return { title: v("title"), dateBought: v("dateBought"), dateFloor: v("dateFloor"), location: v("location"), seller: v("seller"), notes: v("notes"),
-    total: num(v("total")), expected: num(v("expected")), sold: num(v("sold")), soldOut: F("soldOut").checked,
-    grading: ed.grading.map(c => ({ id: c.id, card: (c.card || "").trim(), company: c.company || "", sent: c.sent || "", fee: num(c.fee), raw: num(c.raw), grade: (c.grade || "").trim(), back: c.back || "", value: num(c.value) })) };
+  return { sku: v("sku").toUpperCase(), title: v("title"), dateBought: v("dateBought"), dateFloor: v("dateFloor"), location: v("location"), seller: v("seller"), notes: v("notes"),
+    total: num(v("total")), expected: num(v("expected")), soldOut: F("soldOut").checked, grading: ed.grading };
 }
 
 function drawCalc() {
@@ -534,47 +659,10 @@ function drawCalc() {
   $("#edCalc").innerHTML =
     box("Cost (paid + grading fees)", money(c.basis)) +
     box("Expected value" + (c.lift ? ` (${signed(c.lift)} from grades)` : ""), money(c.value)) +
-    box("Projected profit", `${signed(c.proj)} <small>${pctTxt(c.projPct)}</small>`, tone(c.proj)) +
-    box("Profit so far", `${signed(c.real)} <small>${pctTxt(c.realPct)}</small>`, tone(c.real));
+    box("Profit", `${signed(c.proj)} <small>${pctTxt(c.projPct)}</small>`, tone(c.proj));
 }
 
-/* grading rows */
-function drawGrading() {
-  const tb = $("#gBody");
-  if (!ed.grading.length) { tb.innerHTML = `<tr><td colspan="10" class="sub" style="padding:12px 8px">No cards sent to grading from this buy yet.</td></tr>`; return; }
-  tb.innerHTML = ed.grading.map((c, i) => {
-    const g = num(c.value) == null ? null : n0(c.value) - n0(c.raw) - n0(c.fee);
-    return `<tr data-i="${i}">
-      <td class="c-card"><input data-g="card" value="${esc(c.card)}" placeholder="1986 Fleer Jordan #57" aria-label="Card"></td>
-      <td class="c-co"><select data-g="company" aria-label="Company"><option value=""></option>${COMPANIES.map(o => `<option${o === c.company ? " selected" : ""}>${o}</option>`).join("")}</select></td>
-      <td class="c-d"><input type="date" data-g="sent" value="${esc(c.sent)}" aria-label="Date sent"></td>
-      <td class="c-m"><input data-g="fee" inputmode="decimal" value="${num(c.fee) ?? ""}" placeholder="$0" aria-label="Grading fee"></td>
-      <td class="c-m"><input data-g="raw" inputmode="decimal" value="${num(c.raw) ?? ""}" placeholder="$0" aria-label="Raw value"></td>
-      <td class="c-g"><input data-g="grade" value="${esc(c.grade)}" placeholder="PSA 9" aria-label="Grade"></td>
-      <td class="c-d"><input type="date" data-g="back" value="${esc(c.back)}" aria-label="Date back"></td>
-      <td class="c-m"><input data-g="value" inputmode="decimal" value="${num(c.value) ?? ""}" placeholder="$0" aria-label="New value"></td>
-      <td class="gain ${g == null ? "" : tone(g)}">${g == null ? "" : signed(g)}</td>
-      <td class="x"><button type="button" data-gdel="${i}" aria-label="Remove card">✕</button></td>
-    </tr>`;
-  }).join("");
-}
-$("#gBody").addEventListener("input", e => {
-  const k = e.target.dataset.g; if (!k) return;
-  const tr = e.target.closest("tr"), c = ed.grading[+tr.dataset.i]; c[k] = e.target.value; ed.dirty = true;
-  const g = num(c.value) == null ? null : n0(c.value) - n0(c.raw) - n0(c.fee);
-  const cell = tr.querySelector(".gain"); cell.className = "gain " + (g == null ? "" : tone(g)); cell.textContent = g == null ? "" : signed(g);
-  drawCalc();
-});
-$("#gBody").addEventListener("click", e => {
-  const b = e.target.closest("[data-gdel]"); if (!b) return;
-  ed.grading.splice(+b.dataset.gdel, 1); ed.dirty = true; drawGrading(); drawCalc();
-});
-$("#gAdd").addEventListener("click", () => {
-  ed.grading.push({ id: uid(), card: "", company: ed.grading.at(-1)?.company || "PSA", sent: ed.grading.at(-1)?.sent || today(), fee: "", raw: "", grade: "", back: "", value: "" });
-  ed.dirty = true; drawGrading(); drawCalc();
-  const rowsEl = $("#gBody").querySelectorAll("tr"); rowsEl[rowsEl.length - 1].querySelector("input").focus();
-});
-$("#edForm").addEventListener("input", e => { if (e.target.closest("#gBody")) return; ed.dirty = true; drawCalc(); });
+$("#edForm").addEventListener("input", () => { ed.dirty = true; drawCalc(); });
 $("#edForm").addEventListener("submit", e => { e.preventDefault(); save(); });
 
 /* photos */
@@ -662,13 +750,15 @@ async function save() {
   const d = readForm();
   if (!d.title) { F("title").focus(); return toast("Add a short description of what was bought."); }
   if (!d.dateBought) { F("dateBought").focus(); return toast("Add the date it was bought."); }
-  d.grading = d.grading.filter(c => c.card || c.grade || num(c.value) != null || num(c.fee) != null || num(c.raw) != null);
+  if (!d.sku) d.sku = nextSku();
+  if (rows.some(r => r.id !== ed.id && (r.sku || "").toUpperCase() === d.sku)) { F("sku").focus(); return toast(`SKU ${d.sku} is already used by another purchase.`); }
+  delete d.grading;  // grading is edited in the table and saves on its own
   d.photoCount = ed.photos.length; d.cover = ed.photos[0]?.thumb || "";
   d.updatedAt = Date.now(); d.updatedBy = user?.email || "";
   ed.saving = true; $("#edSave").disabled = true;
   try {
     const ref = db.collection(PURCHASES).doc(ed.id);
-    if (ed.isNew) await ref.set({ ...d, createdAt: Date.now(), createdBy: user?.email || "" });
+    if (ed.isNew) { await ref.set({ ...d, grading: [], createdAt: Date.now(), createdBy: user?.email || "" }); openId = ed.id; setTimeout(() => { render(); scrollToOpen(); }, 0); }
     else await ref.update(d);
     toast(ed.isNew ? "Purchase added" : "Saved");
     ed.added = []; close(true);
