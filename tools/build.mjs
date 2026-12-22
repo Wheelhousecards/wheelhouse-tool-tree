@@ -1,5 +1,6 @@
-// Writes the tool list into index.html. In-progress ("wip") links are encrypted with the manager PIN,
-// so neither the PIN nor those links appear in the page source.
+// Writes the tool list into index.html. In-progress ("wip") links and manager-only ("mgr") folders
+// are encrypted with the manager PIN, so neither the PIN nor those links appear in the page source.
+// A "mgr" entry is a folder: { name, desc, icon, status: "mgr", items: [{ name, url }] }.
 //   Build:   MANAGER_PIN=xxxx node tools/build.mjs            (reads tools/links.json)
 //   Recover: MANAGER_PIN=xxxx node tools/build.mjs decrypt    (writes tools/links.json from index.html)
 // tools/links.json is git-ignored. Never commit it or the PIN.
@@ -25,13 +26,17 @@ if (!MANAGER_PIN) { console.error("Set MANAGER_PIN"); process.exit(1); }
 const html = readFileSync("index.html", "utf8"), re = /\/\*VAULT\*\/[\s\S]*?\/\*END\*\//;
 if (process.argv[2] === "decrypt") {
   const vault = JSON.parse(html.match(re)[0].slice(9, -7));
-  const tiles = vault.tiles, wip = await open(vault.mgr, MANAGER_PIN);
-  writeFileSync("tools/links.json", JSON.stringify(tiles.map((t, n) => (t.url ? t : { ...t, url: wip[n] })), null, 2) + "\n");
+  const tiles = vault.tiles, box = await open(vault.mgr, MANAGER_PIN);
+  const wip = box.wip || box, folders = box.folders || [];
+  const out = [...tiles.map((t, n) => (t.url ? t : { ...t, url: wip[n] })), ...folders];
+  writeFileSync("tools/links.json", JSON.stringify(out, null, 2) + "\n");
   console.log("Wrote tools/links.json");
 } else {
   const links = JSON.parse(readFileSync("tools/links.json", "utf8")), wip = {};
-  const tiles = links.map((l, n) => { if (l.status === "wip") { wip[n] = l.url; const { url, ...rest } = l; return rest; } return l; });
-  const vault = { tiles, mgr: await seal(wip, MANAGER_PIN) };
+  const folders = links.filter((l) => l.status === "mgr");
+  const tiles = links.filter((l) => l.status !== "mgr")
+    .map((l, n) => { if (l.status === "wip") { wip[n] = l.url; const { url, ...rest } = l; return rest; } return l; });
+  const vault = { tiles, mgr: await seal({ wip, folders }, MANAGER_PIN) };
   writeFileSync("index.html", html.replace(re, "/*VAULT*/" + JSON.stringify(vault) + "/*END*/"));
   console.log("Encrypted", links.length, "tools into index.html");
 }
